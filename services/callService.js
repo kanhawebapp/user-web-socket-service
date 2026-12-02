@@ -467,14 +467,12 @@ export const finalizeCallSession = async (roomId, prisma, redis, astroId) => {
         const durationSec = Math.floor((now - startedAt) / 1000);
         const ratePerMin = session.ratePerMin || 1;
 
+       let billableMinutes = 0;
         let coinsDeducted = 0;
 
-        // First 30 seconds are free
-        if (durationSec < 30) {
-          coinsDeducted = 0;
-        } else {
-          // Remove free 30 seconds and round up remaining time
-          const billableMinutes = Math.ceil((durationSec - 30) / 60);
+        if (durationSec >= 30) {
+          billableMinutes = Math.ceil((durationSec - 30) / 60) + 1;
+
           coinsDeducted = billableMinutes * ratePerMin;
         }
 

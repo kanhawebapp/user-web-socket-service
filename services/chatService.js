@@ -215,7 +215,7 @@ export const handleAcceptChat = async (roomId, prisma, redis, pubClient) => {
 };
 
 export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
-  console.log("finalizeChatSession",roomId,astroId);
+  console.log("finalizeChatSession", roomId, astroId);
   let lockKey = null;
   let lockValue = null;
 
@@ -407,14 +407,13 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
         const durationSec = Math.floor((now - startedAt) / 1000);
         const ratePerMin = session.ratePerMin || 0;
 
+        // First 30 seconds are free
+        let billableMinutes = 0;
         let coinsDeducted = 0;
 
-        // First 30 seconds are free
-        if (durationSec < 30) {
-          coinsDeducted = 0;
-        } else {
-          // Remove free 30 seconds and round up remaining time
-          const billableMinutes = Math.ceil((durationSec - 30) / 60);
+        if (durationSec >= 30) {
+          billableMinutes = Math.ceil((durationSec - 30) / 60) + 1;
+
           coinsDeducted = billableMinutes * ratePerMin;
         }
 
@@ -530,24 +529,6 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
         });
 
         /* =========================
-             USER TRANSACTION
-          ========================= */
-        // await tx.walletTransaction.create({
-        //   data: {
-        //     userWalletId: userWallet.id,
-
-        //     sessionId: session.id,
-
-        //     type: "DEBIT",
-
-        //     coins: coinsDeducted,
-        //     amount:coinsDeducted,
-
-        //     description: "Chat session deduction",
-        //   },
-        // });
-
-        /* =========================
              ASTRO TRANSACTION
           ========================= */
         await tx.walletTransaction.create({
@@ -564,7 +545,6 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
             description: "Chat session earning",
           },
         });
-
 
         /* =========================
              UPDATE SESSION
@@ -1064,7 +1044,7 @@ export const finalizeChatSessionByAdmin = async (
 
 export const processNextRequest = async (astrologerId, redis, pubClient) => {
   try {
-    console.log(processNextRequest,astrologerId);
+    console.log(processNextRequest, astrologerId);
     const queueKey = `queue:${astrologerId}`;
     //const queueItem = await redis.lIndex(queueKey, 0);
     const queueList = await redis.lRange(queueKey, 0, -1);
@@ -1075,7 +1055,7 @@ export const processNextRequest = async (astrologerId, redis, pubClient) => {
     const maximumTime = parsedQueue.maximum_time;
     const userId = parsedQueue.user_id;
     const type = parsedQueue.type;
-    console.log("-------------type--------:",type);
+    console.log("-------------type--------:", type);
 
     if (!nextRoomId) {
       return null;
@@ -1128,7 +1108,7 @@ export const processNextRequest = async (astrologerId, redis, pubClient) => {
 };
 export const handleReject = async (roomId, prisma, redis, pubClient, by) => {
   try {
-    console.log("handleReject---------:",roomId,by);
+    console.log("handleReject---------:", roomId, by);
     const intake = await prisma.intake.findFirst({
       where: { chatId: roomId },
     });
@@ -1169,7 +1149,7 @@ export const handleReject = async (roomId, prisma, redis, pubClient, by) => {
     multi.del(`cleanup_:${roomId}_${intake.astrologerId}_${intake.userId}`);
 
     await multi.exec();
-   
+
     //if (check) {
     await updateQueuePositions(queueKey, redis, pubClient);
     //}
@@ -1528,7 +1508,7 @@ export const handleRejectByAdmin = async (
 };
 export const updateQueuePositions = async (queueKey, redis, pubClient) => {
   try {
-    console.log("queueKey----updateQueuePositions--------:",queueKey);
+    console.log("queueKey----updateQueuePositions--------:", queueKey);
     const queueList = await redis.lRange(queueKey, 0, -1);
 
     if (!queueList || queueList.length === 0) return;
