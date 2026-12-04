@@ -471,7 +471,7 @@ export const finalizeCallSession = async (roomId, prisma, redis, astroId) => {
         let coinsDeducted = 0;
 
         if (durationSec >= 30) {
-          billableMinutes = Math.ceil((durationSec - 30) / 60) + 1;
+          billableMinutes = Math.ceil((durationSec - 30) / 60);
 
           coinsDeducted = billableMinutes * ratePerMin;
         }

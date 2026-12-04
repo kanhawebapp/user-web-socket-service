@@ -410,9 +410,10 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
         // First 30 seconds are free
         let billableMinutes = 0;
         let coinsDeducted = 0;
+       
 
         if (durationSec >= 30) {
-          billableMinutes = Math.ceil((durationSec - 30) / 60) + 1;
+          billableMinutes = Math.ceil((durationSec - 30) / 60);
 
           coinsDeducted = billableMinutes * ratePerMin;
         }
@@ -793,17 +794,16 @@ export const finalizeChatSessionByAdmin = async (
         const durationSec = Math.floor((now - startedAt) / 1000);
         const ratePerMin = session.ratePerMin || 1;
 
-        let coinsDeducted = 0;
-
         // First 30 seconds are free
-        if (durationSec < 30) {
-          coinsDeducted = 0;
-        } else {
-          // Remove free 30 seconds and round up remaining time
-          const billableMinutes = Math.ceil((durationSec - 30) / 60);
+        let billableMinutes = 0;
+        let coinsDeducted = 0;
+       
+
+        if (durationSec >= 30) {
+          billableMinutes = Math.ceil((durationSec - 30) / 60);
+
           coinsDeducted = billableMinutes * ratePerMin;
         }
-
         const chatPricing = session.astrologer.pricing[0];
 
         if (!chatPricing) {
