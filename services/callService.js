@@ -698,10 +698,14 @@ export const finalizeCallSessionByAdmin = async (
             where: {
               id: session.id,
             },
-            data: {
+           data: {
               status: "COMPLETED",
               endedAt: now,
-              by: "call ended by admin",
+              durationSec: 0,
+              coinsDeducted: 0,
+              coinsEarned: 0,
+              commission: 0,
+              by: "chat ended by admin",
             },
           }),
 
@@ -753,7 +757,11 @@ export const finalizeCallSessionByAdmin = async (
             data: {
               status: "COMPLETED",
               endedAt: now,
-              by: "call ended by admin",
+              durationSec: 0,
+              coinsDeducted: 0,
+              coinsEarned: 0,
+              commission: 0,
+              by: "chat ended by admin",
             },
           }),
 

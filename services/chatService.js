@@ -410,7 +410,6 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
         // First 30 seconds are free
         let billableMinutes = 0;
         let coinsDeducted = 0;
-       
 
         if (durationSec >= 30) {
           billableMinutes = Math.ceil((durationSec - 30) / 60);
@@ -618,7 +617,14 @@ export const finalizeChatSessionByAdmin = async (
     /* =========================
        GET ACTIVE CHAT DATA
     ========================= */
+    console.log(
+      "----------finalizeChatSessionByAdmin----------",
+      roomId,
+      astroId,
+      sessionId,
+    );
     const activeChatData = await redis.get(`active_chat:${roomId}`);
+    console.log("----------activeChatData----------", activeChatData);
 
     let parsedActiveChat = null;
     let activeSessionId = null;
@@ -793,11 +799,12 @@ export const finalizeChatSessionByAdmin = async (
 
         const durationSec = Math.floor((now - startedAt) / 1000);
         const ratePerMin = session.ratePerMin || 1;
+        console.log("durationSec---------------:", durationSec);
+        console.log("ratePerMin---------------:", ratePerMin);
 
         // First 30 seconds are free
         let billableMinutes = 0;
         let coinsDeducted = 0;
-       
 
         if (durationSec >= 30) {
           billableMinutes = Math.ceil((durationSec - 30) / 60);
@@ -832,103 +839,6 @@ export const finalizeChatSessionByAdmin = async (
         if (!userWallet) {
           throw new Error("User wallet not found");
         }
-
-        /* =========================
-             ASTRO WALLET
-          ========================= */
-        // const astroWallet = await tx.astrologerWallet.upsert({
-        //   where: {
-        //     astrologerId: session.astrologerId,
-        //   },
-
-        //   update: {},
-
-        //   create: {
-        //     astrologerId: session.astrologerId,
-
-        //     balanceCoins: 0,
-
-        //     totalEarned: 0,
-
-        //     totalWithdrawn: 0,
-        //   },
-        // });
-
-        /* =========================
-             BALANCE CHECK
-          ========================= */
-        // if (userWallet.balanceCoins < coinsDeducted) {
-        //   throw new Error("Insufficient balance");
-        // }
-
-        /* =========================
-             USER DEBIT
-          ========================= */
-        // await tx.userWallet.update({
-        //   where: {
-        //     id: userWallet.id,
-        //   },
-
-        //   data: {
-        //     balanceCoins: {
-        //       decrement: coinsDeducted,
-        //     },
-        //   },
-        // });
-
-        /* =========================
-             ASTRO CREDIT
-          ========================= */
-        // await tx.astrologerWallet.update({
-        //   where: {
-        //     id: astroWallet.id,
-        //   },
-
-        //   data: {
-        //     balanceCoins: {
-        //       increment: coinsEarned,
-        //     },
-
-        //     totalEarned: {
-        //       increment: coinsEarned,
-        //     },
-        //   },
-        // });
-
-        /* =========================
-             USER TRANSACTION
-          ========================= */
-        // await tx.walletTransaction.create({
-        //   data: {
-        //     userWalletId: userWallet.id,
-
-        //     sessionId: session.id,
-
-        //     type: "DEBIT",
-
-        //     coins: coinsDeducted,
-
-        //     description: "Chat session deduction",
-        //   },
-        // });
-
-        /* =========================
-             ASTRO TRANSACTION
-          ========================= */
-        // await tx.walletTransaction.create({
-        //   data: {
-        //     astrologerWalletId: astroWallet.id,
-
-        //     sessionId: session.id,
-
-        //     type: "CREDIT",
-
-        //     coins: coinsEarned,
-
-        //     description: "Chat session earning",
-        //   },
-        // });
-
         /* =========================
              UPDATE SESSION
           ========================= */
@@ -941,10 +851,10 @@ export const finalizeChatSessionByAdmin = async (
             data: {
               status: "COMPLETED",
               endedAt: now,
-              durationSec,
-              coinsDeducted,
-              coinsEarned,
-              commission,
+              durationSec: 0,
+              coinsDeducted: 0,
+              coinsEarned: 0,
+              commission: 0,
               by: "chat ended by admin",
             },
           }),
@@ -959,7 +869,6 @@ export const finalizeChatSessionByAdmin = async (
           }),
         ]);
 
-        //update  PricingConfig usage count
       });
 
       /* =========================
@@ -1004,6 +913,10 @@ export const finalizeChatSessionByAdmin = async (
             data: {
               status: "COMPLETED",
               endedAt: now,
+              durationSec: 0,
+              coinsDeducted: 0,
+              coinsEarned: 0,
+              commission: 0,
               by: "chat ended by admin",
             },
           }),
