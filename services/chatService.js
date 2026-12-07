@@ -215,7 +215,7 @@ export const handleAcceptChat = async (roomId, prisma, redis, pubClient) => {
 };
 
 export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
-  console.log("finalizeChatSession",roomId,astroId);
+  console.log("finalizeChatSession", roomId, astroId);
   let lockKey = null;
   let lockValue = null;
 
@@ -407,14 +407,13 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
         const durationSec = Math.floor((now - startedAt) / 1000);
         const ratePerMin = session.ratePerMin || 0;
 
+        // First 30 seconds are free
+        let billableMinutes = 0;
         let coinsDeducted = 0;
 
-        // First 30 seconds are free
-        if (durationSec < 30) {
-          coinsDeducted = 0;
-        } else {
-          // Remove free 30 seconds and round up remaining time
-          const billableMinutes = Math.ceil((durationSec - 30) / 60);
+        if (durationSec >= 30) {
+          billableMinutes = Math.ceil((durationSec - 30) / 60);
+
           coinsDeducted = billableMinutes * ratePerMin;
         }
 
@@ -530,24 +529,6 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
         });
 
         /* =========================
-             USER TRANSACTION
-          ========================= */
-        // await tx.walletTransaction.create({
-        //   data: {
-        //     userWalletId: userWallet.id,
-
-        //     sessionId: session.id,
-
-        //     type: "DEBIT",
-
-        //     coins: coinsDeducted,
-        //     amount:coinsDeducted,
-
-        //     description: "Chat session deduction",
-        //   },
-        // });
-
-        /* =========================
              ASTRO TRANSACTION
           ========================= */
         await tx.walletTransaction.create({
@@ -564,7 +545,6 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
             description: "Chat session earning",
           },
         });
-
 
         /* =========================
              UPDATE SESSION
@@ -637,7 +617,14 @@ export const finalizeChatSessionByAdmin = async (
     /* =========================
        GET ACTIVE CHAT DATA
     ========================= */
+    console.log(
+      "----------finalizeChatSessionByAdmin----------",
+      roomId,
+      astroId,
+      sessionId,
+    );
     const activeChatData = await redis.get(`active_chat:${roomId}`);
+    console.log("----------activeChatData----------", activeChatData);
 
     let parsedActiveChat = null;
     let activeSessionId = null;
@@ -812,18 +799,18 @@ export const finalizeChatSessionByAdmin = async (
 
         const durationSec = Math.floor((now - startedAt) / 1000);
         const ratePerMin = session.ratePerMin || 1;
-
-        let coinsDeducted = 0;
+        console.log("durationSec---------------:", durationSec);
+        console.log("ratePerMin---------------:", ratePerMin);
 
         // First 30 seconds are free
-        if (durationSec < 30) {
-          coinsDeducted = 0;
-        } else {
-          // Remove free 30 seconds and round up remaining time
-          const billableMinutes = Math.ceil((durationSec - 30) / 60);
+        let billableMinutes = 0;
+        let coinsDeducted = 0;
+
+        if (durationSec >= 30) {
+          billableMinutes = Math.ceil((durationSec - 30) / 60);
+
           coinsDeducted = billableMinutes * ratePerMin;
         }
-
         const chatPricing = session.astrologer.pricing[0];
 
         if (!chatPricing) {
@@ -852,103 +839,6 @@ export const finalizeChatSessionByAdmin = async (
         if (!userWallet) {
           throw new Error("User wallet not found");
         }
-
-        /* =========================
-             ASTRO WALLET
-          ========================= */
-        // const astroWallet = await tx.astrologerWallet.upsert({
-        //   where: {
-        //     astrologerId: session.astrologerId,
-        //   },
-
-        //   update: {},
-
-        //   create: {
-        //     astrologerId: session.astrologerId,
-
-        //     balanceCoins: 0,
-
-        //     totalEarned: 0,
-
-        //     totalWithdrawn: 0,
-        //   },
-        // });
-
-        /* =========================
-             BALANCE CHECK
-          ========================= */
-        // if (userWallet.balanceCoins < coinsDeducted) {
-        //   throw new Error("Insufficient balance");
-        // }
-
-        /* =========================
-             USER DEBIT
-          ========================= */
-        // await tx.userWallet.update({
-        //   where: {
-        //     id: userWallet.id,
-        //   },
-
-        //   data: {
-        //     balanceCoins: {
-        //       decrement: coinsDeducted,
-        //     },
-        //   },
-        // });
-
-        /* =========================
-             ASTRO CREDIT
-          ========================= */
-        // await tx.astrologerWallet.update({
-        //   where: {
-        //     id: astroWallet.id,
-        //   },
-
-        //   data: {
-        //     balanceCoins: {
-        //       increment: coinsEarned,
-        //     },
-
-        //     totalEarned: {
-        //       increment: coinsEarned,
-        //     },
-        //   },
-        // });
-
-        /* =========================
-             USER TRANSACTION
-          ========================= */
-        // await tx.walletTransaction.create({
-        //   data: {
-        //     userWalletId: userWallet.id,
-
-        //     sessionId: session.id,
-
-        //     type: "DEBIT",
-
-        //     coins: coinsDeducted,
-
-        //     description: "Chat session deduction",
-        //   },
-        // });
-
-        /* =========================
-             ASTRO TRANSACTION
-          ========================= */
-        // await tx.walletTransaction.create({
-        //   data: {
-        //     astrologerWalletId: astroWallet.id,
-
-        //     sessionId: session.id,
-
-        //     type: "CREDIT",
-
-        //     coins: coinsEarned,
-
-        //     description: "Chat session earning",
-        //   },
-        // });
-
         /* =========================
              UPDATE SESSION
           ========================= */
@@ -961,10 +851,10 @@ export const finalizeChatSessionByAdmin = async (
             data: {
               status: "COMPLETED",
               endedAt: now,
-              durationSec,
-              coinsDeducted,
-              coinsEarned,
-              commission,
+              durationSec: 0,
+              coinsDeducted: 0,
+              coinsEarned: 0,
+              commission: 0,
               by: "chat ended by admin",
             },
           }),
@@ -979,7 +869,6 @@ export const finalizeChatSessionByAdmin = async (
           }),
         ]);
 
-        //update  PricingConfig usage count
       });
 
       /* =========================
@@ -1024,6 +913,10 @@ export const finalizeChatSessionByAdmin = async (
             data: {
               status: "COMPLETED",
               endedAt: now,
+              durationSec: 0,
+              coinsDeducted: 0,
+              coinsEarned: 0,
+              commission: 0,
               by: "chat ended by admin",
             },
           }),
@@ -1064,7 +957,7 @@ export const finalizeChatSessionByAdmin = async (
 
 export const processNextRequest = async (astrologerId, redis, pubClient) => {
   try {
-    console.log(processNextRequest,astrologerId);
+    console.log(processNextRequest, astrologerId);
     const queueKey = `queue:${astrologerId}`;
     //const queueItem = await redis.lIndex(queueKey, 0);
     const queueList = await redis.lRange(queueKey, 0, -1);
@@ -1075,7 +968,7 @@ export const processNextRequest = async (astrologerId, redis, pubClient) => {
     const maximumTime = parsedQueue.maximum_time;
     const userId = parsedQueue.user_id;
     const type = parsedQueue.type;
-    console.log("-------------type--------:",type);
+    console.log("-------------type--------:", type);
 
     if (!nextRoomId) {
       return null;
@@ -1128,7 +1021,7 @@ export const processNextRequest = async (astrologerId, redis, pubClient) => {
 };
 export const handleReject = async (roomId, prisma, redis, pubClient, by) => {
   try {
-    console.log("handleReject---------:",roomId,by);
+    console.log("handleReject---------:", roomId, by);
     const intake = await prisma.intake.findFirst({
       where: { chatId: roomId },
     });
@@ -1169,7 +1062,7 @@ export const handleReject = async (roomId, prisma, redis, pubClient, by) => {
     multi.del(`cleanup_:${roomId}_${intake.astrologerId}_${intake.userId}`);
 
     await multi.exec();
-   
+
     //if (check) {
     await updateQueuePositions(queueKey, redis, pubClient);
     //}
@@ -1528,7 +1421,7 @@ export const handleRejectByAdmin = async (
 };
 export const updateQueuePositions = async (queueKey, redis, pubClient) => {
   try {
-    console.log("queueKey----updateQueuePositions--------:",queueKey);
+    console.log("queueKey----updateQueuePositions--------:", queueKey);
     const queueList = await redis.lRange(queueKey, 0, -1);
 
     if (!queueList || queueList.length === 0) return;

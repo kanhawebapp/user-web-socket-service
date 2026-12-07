@@ -783,6 +783,7 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
       });
 
       onSafe("cancel_chat_request_by_admin", async (data) => {
+        console.log("cancel_chat_request_by_admin");
         const res = await handleRejectByAdmin(
           data.room_id,
           prisma,

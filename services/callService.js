@@ -467,14 +467,12 @@ export const finalizeCallSession = async (roomId, prisma, redis, astroId) => {
         const durationSec = Math.floor((now - startedAt) / 1000);
         const ratePerMin = session.ratePerMin || 1;
 
+       let billableMinutes = 0;
         let coinsDeducted = 0;
 
-        // First 30 seconds are free
-        if (durationSec < 30) {
-          coinsDeducted = 0;
-        } else {
-          // Remove free 30 seconds and round up remaining time
-          const billableMinutes = Math.ceil((durationSec - 30) / 60);
+        if (durationSec >= 30) {
+          billableMinutes = Math.ceil((durationSec - 30) / 60);
+
           coinsDeducted = billableMinutes * ratePerMin;
         }
 
@@ -700,10 +698,14 @@ export const finalizeCallSessionByAdmin = async (
             where: {
               id: session.id,
             },
-            data: {
+           data: {
               status: "COMPLETED",
               endedAt: now,
-              by: "call ended by admin",
+              durationSec: 0,
+              coinsDeducted: 0,
+              coinsEarned: 0,
+              commission: 0,
+              by: "chat ended by admin",
             },
           }),
 
@@ -755,7 +757,11 @@ export const finalizeCallSessionByAdmin = async (
             data: {
               status: "COMPLETED",
               endedAt: now,
-              by: "call ended by admin",
+              durationSec: 0,
+              coinsDeducted: 0,
+              coinsEarned: 0,
+              commission: 0,
+              by: "chat ended by admin",
             },
           }),
 
