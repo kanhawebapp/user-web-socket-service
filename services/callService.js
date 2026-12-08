@@ -373,7 +373,7 @@ export const handleCallReject = async (
       /**
        * ASTROLOGER OFFER PRICE
        */
-      ratePerMin = Number(callPricing.offerPrice);
+      //ratePerMin = Number(callPricing.offerPrice);
 
       appliedOffer = "ASTROLOGER_OFFER_PRICE";
     }
