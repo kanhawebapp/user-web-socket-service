@@ -277,6 +277,10 @@ export async function sendAstrologerNotification(
       `[Notification] Push sent successfully to astrologer ${astroId}`,
     );
 
+    console.log(
+      `[Notification] data for NEW CHAT REQUEST ${data}`,
+    );
+
     return {
       success: true,
       reason: "PUSH_SENT",
@@ -409,6 +413,10 @@ export async function sendAstrologerNotificationForCancel(
 
     console.log(
       `[Notification] Push sent successfully to astrologer ${astroId}`,
+    );
+
+    console.log(
+      `[Notification] data for CANCEL CHAT REQUEST ${data}`,
     );
 
     return {
