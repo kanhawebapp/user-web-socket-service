@@ -294,3 +294,136 @@ export async function sendAstrologerNotification(
     };
   }
 }
+
+export async function sendAstrologerNotificationForCancel(
+  redisClient,
+  astroId,
+  title,
+  message,
+  data,
+) {
+  try {
+    const key = `presence:astro:${astroId}`;
+
+    const presence = await redisClient.get(key);
+
+    // ---------------------------------------------
+    // Presence not found
+    // ---------------------------------------------
+
+    if (!presence) {
+      console.log(
+        `[Notification] Presence not found for astrologer ${astroId}`,
+      );
+
+      return {
+        success: false,
+        reason: "PRESENCE_NOT_FOUND",
+      };
+    }
+
+    let astro;
+
+    try {
+      astro = JSON.parse(presence);
+    } catch (error) {
+      console.error(
+        `[Notification] Invalid presence JSON for astrologer ${astroId}`,
+        error,
+      );
+
+      return {
+        success: false,
+        reason: "INVALID_PRESENCE",
+      };
+    }
+
+    console.log(
+      `[Notification] Astrologer ${astroId} presence:`,
+      astro,
+    );
+
+    // ---------------------------------------------
+    // Check whether push is required
+    // ---------------------------------------------
+
+    const shouldNotify =
+      !astro.online ||
+      astro.appState === "background" ||
+      astro.appState === "inactive" ||
+      !astro.socketId;
+
+    // ---------------------------------------------
+    // FOREGROUND / ACTIVE
+    // ---------------------------------------------
+
+    if (!shouldNotify) {
+      console.log(
+        `[Notification] Astrologer ${astroId} is active. Skipping push notification.`,
+      );
+
+      return {
+        success: false,
+        reason: "ACTIVE_ON_SOCKET",
+      };
+    }
+
+    // ---------------------------------------------
+    // Player ID
+    // ---------------------------------------------
+
+    if (!astro.playerId) {
+      console.log(
+        `[Notification] Player ID not found for astrologer ${astroId}`,
+      );
+
+      return {
+        success: false,
+        reason: "PLAYER_ID_NOT_FOUND",
+      };
+    }
+
+
+    // ---------------------------------------------
+    // OneSignal Push
+    // ---------------------------------------------
+
+    await client.createNotification({
+      app_id: process.env.ONESIGNAL_APP_ID,
+
+      include_subscription_ids: [
+        astro.playerId,
+      ],
+
+      headings: {
+        en: title,
+      },
+
+      contents: {
+        en: message,
+      },
+
+      data,
+    });
+
+    console.log(
+      `[Notification] Push sent successfully to astrologer ${astroId}`,
+    );
+
+    return {
+      success: true,
+      reason: "PUSH_SENT",
+    };
+  } catch (err) {
+    console.error(
+      "[Notification] OneSignal Notification Error:",
+      err,
+    );
+
+    return {
+      success: false,
+      reason: "ONESIGNAL_ERROR",
+      error: err.message,
+    };
+  }
+}

@@ -25,6 +25,7 @@ import {
 import {
   sendAstrologerNotification,
   sendChatMessageNotification,
+  sendAstrologerNotificationForCancel,
 } from "../services/notificationService.js";
 
 /* =========================
@@ -757,6 +758,7 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
       });
 
       onSafe("cancel_chat_request", async (data) => {
+        console.log("data---in cancel",data);
         const res = await handleReject(
           data.room_id,
           prisma,
@@ -764,6 +766,28 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
           pubClient,
           "REJECTED BY USER",
         );
+        //--------------
+        const notifyKeyCancelReq = `notify:chat-cancel:${roomId}`;
+
+            const shouldSendCancelReq = await redisClient.set(notifyKeyCancelReq, "1", {
+              NX: true,
+              EX: 30,
+            });
+
+            if (shouldSendCancelReq) {
+              await sendAstrologerNotification(
+                redisClient,
+                astroId,
+                "Cancel Request",
+                `User has canceled chat request.`,
+                {
+                  type: "chat",
+                  room_id: data.room_id,
+                  
+                },
+              );
+            }
+        //--------------
         if (res) {
           let queueLength = await pubClient.lLen(`queue:${data.astroid}`);
           if (queueLength > 0) {
