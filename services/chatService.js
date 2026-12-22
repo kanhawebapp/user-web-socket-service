@@ -1,3 +1,9 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  sendAstrologerNotification,
+} from "./notificationService.js";
+
 export const handleAcceptChat = async (roomId, prisma, redis, pubClient) => {
   const intake = await prisma.intake.findFirst({
     where: { chatId: roomId },
@@ -955,68 +961,627 @@ export const finalizeChatSessionByAdmin = async (
   }
 };
 
-export const processNextRequest = async (astrologerId, redis, pubClient) => {
-  try {
-    console.log(processNextRequest, astrologerId);
-    const queueKey = `queue:${astrologerId}`;
-    //const queueItem = await redis.lIndex(queueKey, 0);
-    const queueList = await redis.lRange(queueKey, 0, -1);
-    const queueItem = queueList[0];
-    if (!queueItem) return null;
-    const parsedQueue = JSON.parse(queueItem);
-    const nextRoomId = parsedQueue.roomId;
-    const maximumTime = parsedQueue.maximum_time;
-    const userId = parsedQueue.user_id;
-    const type = parsedQueue.type;
-    console.log("-------------type--------:", type);
+export const processNextRequest = async (
+  astrologerId,
+  redis,
+  pubClient,
+) => {
+  if (!astrologerId) {
+    console.warn(
+      "[processNextRequest] Astrologer ID missing",
+    );
 
-    if (!nextRoomId) {
+    return null;
+  }
+
+  const queueKey = `queue:${astrologerId}`;
+
+  const lockKey = `process_queue_lock:${astrologerId}`;
+
+  const lockValue = randomUUID();
+
+  let lockAcquired = false;
+
+  try {
+    // =====================================================
+    // STEP 1: ACQUIRE DISTRIBUTED LOCK
+    // =====================================================
+
+    const lock = await redis.set(lockKey, lockValue, {
+      NX: true,
+      EX: 30,
+    });
+
+    if (!lock) {
+      console.log(
+        "[processNextRequest] Already processing:",
+        astrologerId,
+      );
+
       return null;
     }
-    // PREVENT DUPLICATE / ALREADY ACTIVE CHAT
-    const isActive = await redis.exists(`active_${type}:${nextRoomId}`);
-    if (isActive) {
-      // Try next user recursively
-      return await processNextRequest(astrologerId, redis, pubClient);
-    }
 
-    const data = await redis.get(`request_data:${nextRoomId}`);
-    if (data) {
-      await redis.del(`request_data:${nextRoomId}`);
-    } else {
-      await redis.lPop(queueKey);
-      return;
-      //return await processNextChat(astrologerId, redis, pubClient);
-    }
+    lockAcquired = true;
 
-    const parsed = JSON.parse(data);
-    // Send request to astrologer
-    const result = await pubClient.publish(
-      `${type}_requests`,
-      JSON.stringify({
-        room_id: nextRoomId,
-        message: `${type} request sent successfully`,
-        userName: parsed.userName,
-        gender: parsed.gender,
-        dateOfBirth: parsed.dateOfBirth,
-        timeOfBirth: parsed.timeOfBirth,
-        placeOfBirth: "2026-03-19",
-        occupation: parsed.occupation,
-        location: parsed.location,
-        astro_id: parsed.astro_id,
-        user_id: parsed.user_id,
-        is_promotional: parsed.is_promotional || true,
-        maximum_time: parsed.maximum_time || 0,
-        user_image: parsed.user_image || "",
-        phoneNumber: parsed.phoneNumber || "",
-      }),
+    console.log(
+      "[processNextRequest] Started:",
+      astrologerId,
     );
-    if (result) {
+
+    // =====================================================
+    // STEP 2: CHECK CURRENT ACTIVE CHAT
+    // =====================================================
+
+    const currentChatRoom = await redis.get(
+      `current_chat:${astrologerId}`,
+    );
+
+    if (currentChatRoom) {
+      const activeChat = await redis.exists(
+        `active_chat:${currentChatRoom}`,
+      );
+
+      if (activeChat) {
+        console.log(
+          "[processNextRequest] Astrologer has active chat:",
+          currentChatRoom,
+        );
+
+        return null;
+      }
     }
+
+    // =====================================================
+    // STEP 3: CHECK CURRENT ACTIVE CALL
+    // =====================================================
+
+    const currentCallRoom = await redis.get(
+      `current_call:${astrologerId}`,
+    );
+
+    if (currentCallRoom) {
+      const activeCall = await redis.exists(
+        `active_call:${currentCallRoom}`,
+      );
+
+      if (activeCall) {
+        console.log(
+          "[processNextRequest] Astrologer has active call:",
+          currentCallRoom,
+        );
+
+        return null;
+      }
+    }
+
+    // =====================================================
+    // STEP 4: GET FIRST QUEUE ITEM
+    // =====================================================
+
+    const queueItem = await redis.lIndex(queueKey, 0);
+
+    if (!queueItem) {
+      console.log(
+        "[processNextRequest] Queue is empty:",
+        astrologerId,
+      );
+
+      return null;
+    }
+
+    let parsedQueue;
+
+    try {
+      parsedQueue = JSON.parse(queueItem);
+    } catch (error) {
+      console.error(
+        "[processNextRequest] Invalid queue JSON:",
+        error,
+      );
+
+      return null;
+    }
+
+    const nextRoomId = parsedQueue.roomId;
+
+    const type = String(
+      parsedQueue.type || "",
+    ).toLowerCase();
+
+    if (!nextRoomId) {
+      console.error(
+        "[processNextRequest] Room ID missing",
+      );
+
+      return null;
+    }
+
+    if (!["chat", "call"].includes(type)) {
+      console.error(
+        "[processNextRequest] Invalid request type:",
+        type,
+      );
+
+      return null;
+    }
+
+    // =====================================================
+    // STEP 5: PREVENT INFINITE RECURSION
+    // =====================================================
+
+    const isActive = await redis.exists(
+      `active_${type}:${nextRoomId}`,
+    );
+
+    if (isActive) {
+      console.log(
+        "[processNextRequest] First room already active:",
+        nextRoomId,
+      );
+
+      return null;
+    }
+
+    // =====================================================
+    // STEP 6: PREVENT DUPLICATE REQUEST DISPATCH
+    // =====================================================
+
+    const dispatchedKey =
+      `request_dispatched:${nextRoomId}`;
+
+    const alreadyDispatched = await redis.exists(
+      dispatchedKey,
+    );
+
+    if (alreadyDispatched) {
+      console.log(
+        "[processNextRequest] Request already dispatched:",
+        nextRoomId,
+      );
+
+      return null;
+    }
+
+    // =====================================================
+    // STEP 7: GET REQUEST DATA
+    // =====================================================
+
+    const requestDataKey =
+      `request_data:${nextRoomId}`;
+
+    const data = await redis.get(requestDataKey);
+
+    if (!data) {
+      console.warn(
+        "[processNextRequest] Request data missing:",
+        nextRoomId,
+      );
+
+      return null;
+    }
+
+    let parsed;
+
+    try {
+      parsed = JSON.parse(data);
+    } catch (error) {
+      console.error(
+        "[processNextRequest] Invalid request data:",
+        error,
+      );
+
+      return null;
+    }
+
+    // =====================================================
+    // STEP 8: CREATE REQUEST PAYLOAD
+    // =====================================================
+
+    const payload = {
+      room_id: nextRoomId,
+
+      message: `${type} request sent successfully`,
+
+      userName: parsed.userName || "",
+
+      gender: parsed.gender,
+
+      dateOfBirth: parsed.dateOfBirth,
+
+      timeOfBirth: parsed.timeOfBirth,
+
+      placeOfBirth:
+        parsed.placeOfBirth || parsed.location || "",
+
+      occupation: parsed.occupation || "",
+
+      location: parsed.location || "",
+
+      astro_id: astrologerId,
+
+      user_id:
+        parsed.user_id || parsedQueue.user_id,
+
+      is_promotional:
+        parsed.is_promotional ?? true,
+
+      maximum_time:
+        parsed.maximum_time ??
+        parsedQueue.maximum_time ??
+        0,
+
+      user_image: parsed.user_image || "",
+
+      phoneNumber: parsed.phoneNumber || "",
+
+      source: parsed.source,
+    };
+
+    // =====================================================
+    // STEP 9: ATOMIC QUEUE CHECK AND DISPATCH
+    // =====================================================
+
+    const dispatchScript = `
+      if redis.call("GET", KEYS[1]) ~= ARGV[1] then
+        return -4
+      end
+
+      if redis.call("LINDEX", KEYS[2], 0) ~= ARGV[2] then
+        return -1
+      end
+
+      if redis.call("EXISTS", KEYS[3]) == 1 then
+        return -2
+      end
+
+      if redis.call("GET", KEYS[4]) ~= ARGV[3] then
+        return -3
+      end
+
+      local marked = redis.call(
+        "SET",
+        KEYS[5],
+        ARGV[1],
+        "NX",
+        "EX",
+        120
+      )
+
+      if not marked then
+        return -2
+      end
+
+      local subscribers = redis.call(
+        "PUBLISH",
+        ARGV[4],
+        ARGV[5]
+      )
+
+      return subscribers
+    `;
+
+    const result = await redis.eval(dispatchScript, {
+      keys: [
+        lockKey,
+        queueKey,
+        `active_${type}:${nextRoomId}`,
+        requestDataKey,
+        dispatchedKey,
+      ],
+
+      arguments: [
+        lockValue,
+        queueItem,
+        data,
+        `${type}_requests`,
+        JSON.stringify(payload),
+      ],
+    });
+
+    // Negative result means validation failed.
+    // Zero means no Redis subscribers.
+    // Push notification may still be possible.
+
+    if (result < 0) {
+      console.warn(
+        "[processNextRequest] Request not dispatched:",
+        {
+          roomId: nextRoomId,
+          result,
+        },
+      );
+
+      return null;
+    }
+
+    console.log(
+      "[processNextRequest] Redis publish completed:",
+      {
+        astrologerId,
+        roomId: nextRoomId,
+        type,
+        subscribers: result,
+      },
+    );
+
+    // =====================================================
+    // STEP 10: SEND ASTROLOGER PUSH NOTIFICATION
+    // =====================================================
+
+    let notificationResult = null;
+
+    const notifyKey =
+      `notify:${type}:${nextRoomId}`;
+
+    try {
+      // ---------------------------------------------
+      // Prevent duplicate push notifications and
+      // recheck that the request is still pending.
+      // ---------------------------------------------
+
+      const notificationScript = `
+        if redis.call("GET", KEYS[1]) ~= ARGV[1] then
+          return 0
+        end
+
+        if redis.call("LINDEX", KEYS[2], 0) ~= ARGV[2] then
+          return 0
+        end
+
+        if redis.call("EXISTS", KEYS[3]) == 1 then
+          return 0
+        end
+
+        if redis.call("EXISTS", KEYS[4]) == 0 then
+          return 0
+        end
+
+        local marked = redis.call(
+          "SET",
+          KEYS[5],
+          ARGV[1],
+          "NX",
+          "EX",
+          120
+        )
+
+        if marked then
+          return 1
+        end
+
+        return 0
+      `;
+
+      const shouldSendNotification =
+        await redis.eval(notificationScript, {
+          keys: [
+            dispatchedKey,
+            queueKey,
+            `active_${type}:${nextRoomId}`,
+            requestDataKey,
+            notifyKey,
+          ],
+
+          arguments: [
+            lockValue,
+            queueItem,
+          ],
+        });
+
+      if (shouldSendNotification) {
+        // ---------------------------------------------
+        // CHAT NOTIFICATION
+        // ---------------------------------------------
+
+        if (type === "chat") {
+          notificationResult =
+            await sendAstrologerNotification(
+              redis,
+              astrologerId,
+              "New Chat Request",
+              `${payload.userName || "A user"} wants to chat with you.`,
+              {
+                ...payload,
+
+                type: "chat",
+
+                idd: nextRoomId,
+              },
+            );
+        }
+
+        // ---------------------------------------------
+        // CALL NOTIFICATION
+        // ---------------------------------------------
+
+        else if (type === "call") {
+          notificationResult =
+            await sendAstrologerNotification(
+              redis,
+              astrologerId,
+              "Incoming Call",
+              `${payload.userName || "A user"} is calling you.`,
+              {
+                type: "call",
+
+                room_id: nextRoomId,
+
+                callerId: payload.user_id,
+
+                receiverId: astrologerId,
+
+                callTime: payload.maximum_time,
+
+                userName: payload.userName,
+
+                user_image: payload.user_image,
+
+                source: payload.source,
+
+                idd: nextRoomId,
+              },
+            );
+        }
+
+        console.log(
+          "[processNextRequest] Notification result:",
+          {
+            astrologerId,
+            roomId: nextRoomId,
+            type,
+            notificationResult,
+          },
+        );
+
+        // ---------------------------------------------
+        // Allow notification retry if push was not sent
+        // ---------------------------------------------
+
+        if (!notificationResult?.success) {
+          await redis.eval(
+            `
+            if redis.call("GET", KEYS[1]) == ARGV[1] then
+              return redis.call("DEL", KEYS[1])
+            end
+
+            return 0
+            `,
+            {
+              keys: [notifyKey],
+              arguments: [lockValue],
+            },
+          );
+        }
+      } else {
+        console.log(
+          "[processNextRequest] Notification skipped. Duplicate or request no longer pending:",
+          nextRoomId,
+        );
+      }
+
+    } catch (notificationError) {
+      console.error(
+        "[processNextRequest] Push notification error:",
+        notificationError,
+      );
+
+      // Release only our own notification marker.
+
+      try {
+        await redis.eval(
+          `
+          if redis.call("GET", KEYS[1]) == ARGV[1] then
+            return redis.call("DEL", KEYS[1])
+          end
+
+          return 0
+          `,
+          {
+            keys: [notifyKey],
+            arguments: [lockValue],
+          },
+        );
+      } catch (cleanupError) {
+        console.error(
+          "[processNextRequest] Notification cleanup error:",
+          cleanupError,
+        );
+      }
+    }
+
+    // =====================================================
+    // STEP 11: CHECK DISPATCH RESULT
+    // =====================================================
+
+    const socketPublished = result > 0;
+
+    const pushSent =
+      notificationResult?.success === true;
+
+    if (!socketPublished && !pushSent) {
+      console.warn(
+        "[processNextRequest] No socket subscribers and push not confirmed:",
+        {
+          astrologerId,
+          roomId: nextRoomId,
+          type,
+        },
+      );
+
+      // Allow a future invocation to retry dispatch.
+
+      await redis.eval(
+        `
+        if redis.call("GET", KEYS[1]) == ARGV[1] then
+          return redis.call("DEL", KEYS[1])
+        end
+
+        return 0
+        `,
+        {
+          keys: [dispatchedKey],
+          arguments: [lockValue],
+        },
+      );
+
+      return null;
+    }
+
+    // =====================================================
+    // STEP 12: KEEP REQUEST DATA UNTIL ACCEPT OR REJECT
+    // =====================================================
+
+    console.log(
+      "[processNextRequest] Request dispatch completed:",
+      {
+        astrologerId,
+        roomId: nextRoomId,
+        type,
+        subscribers: result,
+        pushSent,
+        notificationReason:
+          notificationResult?.reason || null,
+      },
+    );
+
     return nextRoomId;
+
   } catch (error) {
-    console.error("processNextRequest error:", error);
+    console.error(
+      "[processNextRequest] Error:",
+      error,
+    );
+
     return null;
+
+  } finally {
+    // =====================================================
+    // STEP 13: RELEASE ONLY OUR OWN LOCK
+    // =====================================================
+
+    if (lockAcquired) {
+      try {
+        await redis.eval(
+          `
+          if redis.call("GET", KEYS[1]) == ARGV[1] then
+            return redis.call("DEL", KEYS[1])
+          end
+
+          return 0
+          `,
+          {
+            keys: [lockKey],
+            arguments: [lockValue],
+          },
+        );
+
+      } catch (error) {
+        console.error(
+          "[processNextRequest] Lock release error:",
+          error,
+        );
+      }
+    }
   }
 };
 export const handleReject = async (roomId, prisma, redis, pubClient, by) => {

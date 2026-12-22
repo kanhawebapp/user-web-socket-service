@@ -758,54 +758,196 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
       });
 
       onSafe("cancel_chat_request", async (data) => {
-        console.log("data---in cancel",data);
-        const res = await handleReject(
-          data.room_id,
-          prisma,
-          redisClient,
-          pubClient,
-          "REJECTED BY USER",
+  try {
+    console.log(
+      "[cancel_chat_request]",
+      data,
+    );
+
+    const roomId = data.room_id;
+
+    const astrologerId =
+      data.astroid || data.astro_id || data.astroId;
+
+    if (!roomId || !astrologerId) {
+      console.error(
+        "[cancel_chat_request] Missing required fields",
+      );
+
+      return;
+    }
+
+    const queueKey = `queue:${astrologerId}`;
+
+    // =====================================================
+    // STEP 1: CHECK FIRST QUEUE ITEM
+    // =====================================================
+
+    const firstQueueItem = await redisClient.lIndex(
+      queueKey,
+      0,
+    );
+
+    let wasFirstInQueue = false;
+
+    if (firstQueueItem) {
+      try {
+        const parsed = JSON.parse(firstQueueItem);
+
+        wasFirstInQueue =
+          parsed.roomId === roomId;
+
+      } catch (error) {
+        console.error(
+          "[cancel_chat_request] Queue parse error:",
+          error,
         );
-        //--------------
-        const notifyKeyCancelReq = `notify:chat-cancel:${data.room_id}`;
+      }
+    }
 
-            const shouldSendCancelReq = await redisClient.set(notifyKeyCancelReq, "1", {
-              NX: true,
-              EX: 30,
-            });
+    // =====================================================
+    // STEP 2: PREVENT CANCELLATION OF ACTIVE CHAT
+    // =====================================================
 
-            if (shouldSendCancelReq) {
-              await sendAstrologerNotificationForCancel(
-                redisClient,
-                data.astroid,
-                "Cancel Request",
-                `User has canceled chat request.`,
-                {
-                  type: data.type,
-                  room_id: data.room_id,
-                  user_id: data.user_id,
-                  
-                },
-              );
-            }
-        //--------------
-        if (res) {
-          let queueLength = await pubClient.lLen(`queue:${data.astroid}`);
-          if (queueLength > 0) {
-            setTimeout(async () => {
-              await processNextRequest(data.astroid, redisClient, pubClient);
-            }, 5000);
-          }
-        }
-        io.emit("chat_rejected", data);
+    const isActive = await redisClient.exists(
+      `active_chat:${roomId}`,
+    );
 
-        safePublish(pubClient, "chat_cancel_by_user", {
-          roomId: data.room_id,
-          astroid: data.astroid,
-          user_id: data.user_id,
-          message: "User has cancelled the chat request",
-        });
+    if (isActive) {
+      console.log(
+        "[cancel_chat_request] Chat already active:",
+        roomId,
+      );
+
+      return;
+    }
+
+    // =====================================================
+    // STEP 3: HANDLE REJECTION
+    // =====================================================
+
+    const res = await handleReject(
+      roomId,
+      prisma,
+      redisClient,
+      pubClient,
+      "REJECTED BY USER",
+    );
+
+    if (!res) {
+      console.log(
+        "[cancel_chat_request] Request already cancelled or missing:",
+        roomId,
+      );
+
+      return;
+    }
+
+    // =====================================================
+    // STEP 4: REMOVE DISPATCH MARKER
+    // =====================================================
+
+    await redisClient.del(
+      `request_dispatched:${roomId}`,
+    );
+
+    // =====================================================
+    // STEP 5: NOTIFY ASTROLOGER
+    // =====================================================
+
+    const notifyKey =
+      `notify:chat-cancel:${roomId}`;
+
+    const shouldSendCancelReq =
+      await redisClient.set(notifyKey, "1", {
+        NX: true,
+        EX: 30,
       });
+
+    if (shouldSendCancelReq) {
+      try {
+        await sendAstrologerNotificationForCancel(
+          redisClient,
+          astrologerId,
+          "Cancel Request",
+          "User has canceled chat request.",
+          {
+            type: data.type || "chat",
+            room_id: roomId,
+            user_id: data.user_id,
+          },
+        );
+
+      } catch (error) {
+        console.error(
+          "[cancel_chat_request] Notification error:",
+          error,
+        );
+      }
+    }
+
+    // =====================================================
+    // STEP 6: EMIT CANCELLATION
+    // =====================================================
+
+    io.to(String(roomId)).emit(
+      "chat_rejected",
+      data,
+    );
+
+    await pubClient.publish(
+      "chat_cancel_by_user",
+      JSON.stringify({
+        roomId,
+        astroid: astrologerId,
+        user_id: data.user_id,
+        message:
+          "User has cancelled the chat request",
+      }),
+    );
+
+    // =====================================================
+    // STEP 7: PROCESS NEXT REQUEST ONLY IF HEAD CANCELLED
+    // =====================================================
+
+    if (!wasFirstInQueue) {
+      console.log(
+        "[cancel_chat_request] Waiting user cancelled. No next request required.",
+        roomId,
+      );
+
+      return;
+    }
+
+    const queueLength = await redisClient.lLen(
+      queueKey,
+    );
+
+    if (queueLength > 0) {
+      setTimeout(async () => {
+        try {
+          await processNextRequest(
+            astrologerId,
+            redisClient,
+            pubClient,
+          );
+
+        } catch (error) {
+          console.error(
+            "[cancel_chat_request] Next request error:",
+            error,
+          );
+        }
+      }, 5000);
+    }
+
+  } catch (error) {
+    console.error(
+      "[cancel_chat_request] Error:",
+      error,
+    );
+  }
+});
 
       onSafe("cancel_chat_request_by_admin", async (data) => {
         console.log("cancel_chat_request_by_admin");
