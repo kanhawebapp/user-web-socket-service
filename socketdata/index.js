@@ -775,14 +775,15 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
             });
 
             if (shouldSendCancelReq) {
-              await sendAstrologerNotification(
+              await sendAstrologerNotificationForCancel(
                 redisClient,
-                astroId,
+                data.astroid,
                 "Cancel Request",
                 `User has canceled chat request.`,
                 {
-                  type: "chat",
+                  type: data.type,
                   room_id: data.room_id,
+                  user_id: data.user_id,
                   
                 },
               );

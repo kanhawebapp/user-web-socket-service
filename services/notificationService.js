@@ -303,6 +303,7 @@ export async function sendAstrologerNotificationForCancel(
   data,
 ) {
   try {
+    console.log("comming in sendAstrologerNotificationForCancel ",astroId,title,message,data);
     const key = `presence:astro:${astroId}`;
 
     const presence = await redisClient.get(key);
