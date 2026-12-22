@@ -767,7 +767,7 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
           "REJECTED BY USER",
         );
         //--------------
-        const notifyKeyCancelReq = `notify:chat-cancel:${roomId}`;
+        const notifyKeyCancelReq = `notify:chat-cancel:${data.room_id}`;
 
             const shouldSendCancelReq = await redisClient.set(notifyKeyCancelReq, "1", {
               NX: true,
