@@ -186,6 +186,90 @@ export const handleAcceptChat = async (roomId, prisma, redis, pubClient) => {
     });
   }
 
+
+  //-------start user wallet--------
+  // =====================================================
+  // 7. GET USER WALLET
+  // =====================================================
+
+  const userWallet = await prisma.userWallet.findUnique({
+    where: {
+      userId: intake.userId,
+    },
+    select: {
+      id: true,
+      balanceCoins: true,
+      lockedCoins: true,
+    },
+  });
+
+  if (!userWallet && ratePerMin > 0) {
+    throw new Error("User wallet not found");
+  }
+
+  const balanceCoins = Number(
+    userWallet?.balanceCoins ?? 0,
+  );
+
+  const lockedCoins = Number(
+    userWallet?.lockedCoins ?? 0,
+  );
+
+  if (
+    !Number.isFinite(balanceCoins) ||
+    !Number.isFinite(lockedCoins) ||
+    lockedCoins < 0
+  ) {
+    throw new Error("Invalid user wallet balance");
+  }
+
+  // const availableBalance = Math.max(
+  //   0,
+  //   balanceCoins - lockedCoins,
+  // );
+
+  // =====================================================
+  // 8. CALCULATE AVAILABLE CHAT MINUTES
+  // =====================================================
+
+  let minutes = 0;
+
+  // -----------------------------------------------------
+  // FREE CHAT OFFER
+  // -----------------------------------------------------
+
+  // if (ratePerMin === 0) {
+  //   if (
+  //     !Number.isFinite(offerMinutes) ||
+  //     offerMinutes <= 0
+  //   ) {
+  //     throw new Error("Free chat duration is not configured");
+  //   }
+
+  //   minutes = Math.floor(offerMinutes);
+  // }
+
+  // -----------------------------------------------------
+  // PAID CHAT
+  // -----------------------------------------------------
+
+ 
+    minutes = Math.floor(
+      balanceCoins / ratePerMin,
+    );
+  
+
+  // -----------------------------------------------------
+  // VALIDATE AVAILABLE CHAT TIME
+  // -----------------------------------------------------
+
+  // if (minutes <= 0) {
+  //   throw new Error(
+  //     "Insufficient wallet balance to start chat",
+  //   );
+  // }
+  //-----------End user wallet---
+
   // -----------------------------------
   // REDIS
   // -----------------------------------
@@ -204,6 +288,7 @@ export const handleAcceptChat = async (roomId, prisma, redis, pubClient) => {
       startTime: Date.now(),
       appliedOffer,
       ratePerMin,
+      chatTime:minutes
     }),
     { EX: 3600 },
   );
