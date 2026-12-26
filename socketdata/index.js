@@ -647,7 +647,9 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
           const currentRoom = await pubClient.get(
             `current_chat:${data.astroId}`,
           );
+          console.log("111111111111111111111111122222222----------:");
           if (currentRoom) {
+            console.log("1111111111111111111111111----------:");
             const activeChat = await pubClient.get(currentRoom)
             if(activeChat){
               const chatData = JSON.parse(activeChat);
@@ -724,6 +726,7 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
           );
          
           if (currentRoom) {
+            console.log("AAAAAAAAAAAAAAAAAAAAa");
              const activeChat = await pubClient.get(currentRoom)
             if(activeChat){
               const chatData = JSON.parse(activeChat);
