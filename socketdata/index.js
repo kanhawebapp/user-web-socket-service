@@ -647,8 +647,13 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
           const currentRoom = await pubClient.get(
             `current_chat:${data.astroId}`,
           );
-          console.log("currentRoom-----------:",JSON.parse(currentRoom).userId);
           if (currentRoom) {
+            const activeChat = await pubClient.get(currentRoom)
+            if(activeChat){
+              const chatData = JSON.parse(activeChat);
+              console.log("11111111111111111111",chatData.userId)
+
+            }
             await pubClient.del(`current_chat:${astroId}`);
           }
           //------DELETE KEY AFTER USER CHAT END--------
@@ -717,9 +722,14 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
           const currentRoom = await pubClient.get(
             `current_chat:${data.astroId}`,
           );
-          console.log("currentRoom-----------:",JSON.parse(currentRoom).userId);
          
           if (currentRoom) {
+             const activeChat = await pubClient.get(currentRoom)
+            if(activeChat){
+              const chatData = JSON.parse(activeChat);
+              console.log("111111111111111111112222222222222",chatData.userId)
+
+            }
             await pubClient.del(`current_chat:${astroId}`);
           }
           //------DELETE KEY AFTER USER CHAT END--------
