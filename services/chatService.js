@@ -435,7 +435,7 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
     await redis.del(`chat_messages:${roomId}`);
 
     const currentRoom = await redis.get(`current_chat:${astroId}`);
-    const current_user_chat = await redis.get(`current_chat:${userId}`);
+    const current_user_chat = await redis.get(`current_user_chat:${userId}`);
 
     if (currentRoom) {
       await redis.del(`current_chat:${astroId}`);
