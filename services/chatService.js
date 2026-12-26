@@ -839,12 +839,12 @@ export const finalizeChatSessionByAdmin = async (
     ========================= */
     await redis.del(`chat_messages:${roomId}`);
     const currentRoom = await redis.get(`current_chat:${astroId}`);
-    const currentUserRoom = await redis.get(`current_chat:${userId}`);
+    const current_user_chat = await redis.get(`current_user_chat:${userId}`);
     if (currentRoom) {
       await redis.del(`current_chat:${astroId}`);
     }
-    if (currentUserRoom) {
-      await redis.del(`current_chat:${userId}`);
+    if (current_user_chat) {
+      await redis.del(`current_user_chat:${userId}`);
     }
     /* =========================
        COMPLETE SESSION + WALLET

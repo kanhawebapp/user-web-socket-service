@@ -194,6 +194,7 @@ export const handleAcceptCall = async (roomId, prisma, redis, pubClient) => {
     roomId,
     { EX: 3600 },
   );
+  multi.set(`current_user_call:${intake.userId}`, roomId, { EX: 3600 });
   multi.set(
     `cleanup_:${roomId}_${intake.astrologerId}_${intake.userId}`,
     "1",
@@ -418,10 +419,17 @@ export const finalizeCallSession = async (roomId, prisma, redis, astroId) => {
     const active_call = await redis.get(`active_call:${roomId}`);
 
     if (active_call) {
+      let userId=null;
       const parsed = JSON.parse(active_call);
 
       lockKey = `finalize_lock:${parsed.sessionId}`;
       lockValue = `${Date.now()}_${Math.random()}`;
+      userId=parsed.sessionId;
+
+      const current_user_call = await redis.get(`current_user_call:${userId}`);
+    if (current_user_call) {
+      await redis.del(`current_user_call:${userId}`);
+    }
 
       const isLocked = await redis.set(lockKey, lockValue, "NX", "EX", 30);
 
@@ -649,10 +657,16 @@ export const finalizeCallSessionByAdmin = async (
     const active_call = await redis.get(`active_call:${roomId}`);
     console.log("finalizeCallSessionByAdmin--------:",roomId,astroId);
     if (active_call) {
+      let userId=null;
       const parsed = JSON.parse(active_call);
 
       lockKey = `finalize_lock:${parsed.sessionId}`;
       lockValue = `${Date.now()}_${Math.random()}`;
+      userId=parsed.userId;
+      const current_user_call = await redis.get(`current_user_call:${userId}`);
+    if (current_user_call) {
+      await redis.del(`current_user_call:${userId}`);
+    }
 
       const isLocked = await redis.set(lockKey, lockValue, "NX", "EX", 30);
 
