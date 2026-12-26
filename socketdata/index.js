@@ -644,6 +644,7 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
             }),
           );
           let astroId = data.astroId;
+          console.log("aaaaaaaaaaaaaaaaaaaaaaaaaaaa id -------:",data.astroId);
           const currentRoom = await pubClient.get(
             `current_chat:${data.astroId}`,
           );
