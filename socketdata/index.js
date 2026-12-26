@@ -647,6 +647,7 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
           const currentRoom = await pubClient.get(
             `current_chat:${data.astroId}`,
           );
+          console.log("currentRoom-----------:",JSON.parse(currentRoom).userId);
           if (currentRoom) {
             await pubClient.del(`current_chat:${astroId}`);
           }
@@ -716,6 +717,8 @@ async function socketHandler(io, pubClient, subClient, redisClient) {
           const currentRoom = await pubClient.get(
             `current_chat:${data.astroId}`,
           );
+          console.log("currentRoom-----------:",JSON.parse(currentRoom).userId);
+         
           if (currentRoom) {
             await pubClient.del(`current_chat:${astroId}`);
           }

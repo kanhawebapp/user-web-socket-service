@@ -258,6 +258,8 @@ const handleCleanupKeyExpired = async (
       `request_data:${roomId}`,
       `active_chat:${roomId}`,
       `active_call:${roomId}`,
+      `current_user_chat:${userId}`,
+
     ];
 
     console.log(

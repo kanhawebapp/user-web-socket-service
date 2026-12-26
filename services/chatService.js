@@ -294,6 +294,7 @@ export const handleAcceptChat = async (roomId, prisma, redis, pubClient) => {
   );
 
   multi.set(`current_chat:${intake.astrologerId}`, roomId, { EX: 3600 });
+  multi.set(`current_user_chat:${intake.userId}`, roomId, { EX: 3600 });
   multi.set(`cleanup_:${roomId}_${intake.astrologerId}_${intake.userId}`, "1", {
     EX: 3600,
   });
@@ -318,10 +319,12 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
 
     let parsedActiveChat = null;
     let activeSessionId = null;
+    let userId=null;
 
     if (activeChatData) {
       parsedActiveChat = JSON.parse(activeChatData);
       activeSessionId = parsedActiveChat.sessionId;
+      userId=parsedActiveChat.userId;
     }
 
     /* =========================
@@ -432,9 +435,13 @@ export const finalizeChatSession = async (roomId, prisma, redis, astroId) => {
     await redis.del(`chat_messages:${roomId}`);
 
     const currentRoom = await redis.get(`current_chat:${astroId}`);
+    const current_user_chat = await redis.get(`current_chat:${userId}`);
 
     if (currentRoom) {
       await redis.del(`current_chat:${astroId}`);
+    }
+    if (current_user_chat) {
+      await redis.del(`current_chat:${userId}`);
     }
 
     /* =========================
@@ -719,10 +726,12 @@ export const finalizeChatSessionByAdmin = async (
 
     let parsedActiveChat = null;
     let activeSessionId = null;
+     let userId = null;
 
     if (activeChatData) {
       parsedActiveChat = JSON.parse(activeChatData);
       activeSessionId = parsedActiveChat.sessionId;
+      userId = parsedActiveChat.userId;
     }
     /* =========================
        GET ALL MESSAGES FROM REDIS
@@ -830,8 +839,12 @@ export const finalizeChatSessionByAdmin = async (
     ========================= */
     await redis.del(`chat_messages:${roomId}`);
     const currentRoom = await redis.get(`current_chat:${astroId}`);
+    const currentUserRoom = await redis.get(`current_chat:${userId}`);
     if (currentRoom) {
       await redis.del(`current_chat:${astroId}`);
+    }
+    if (currentUserRoom) {
+      await redis.del(`current_chat:${userId}`);
     }
     /* =========================
        COMPLETE SESSION + WALLET
